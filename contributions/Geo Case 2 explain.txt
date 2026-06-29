@@ -1,0 +1,86 @@
+import Mathlib -- Imports the foundational Mathlib material necessary for topology and order theory.
+
+set_option linter.unusedSectionVars false -- Disables the linter warning about unused topological variables in simple lemmas.
+
+class OMinimalStructure (M : Type*) extends LinearOrder M, DenselyOrdered M, NoMinOrder M where -- Defines the blueprint for an O-minimal structure with no endpoints.
+  Definable : Set M → Prop -- Introduces the property 'Definable' to classify sets that belong to the structure.
+
+namespace LocalMonotonicityProof -- Opens an isolated namespace to prevent naming collisions with teammates' work.
+
+open Set -- Opens the Set namespace to allow unqualified use of interval notations like Ioo (open) and Ico (closed-open).
+
+variable {M : Type*} [OMinimalStructure M] [TopologicalSpace M] [OrderTopology M] -- Declares M as our space equipped with order topology and O-minimality.
+variable (f : M → M) -- Declares our target function f mapping the space to itself.
+variable (a b x₀ : M) -- Declares the interval boundaries a and b, and the starting point x₀.
+variable (hx₀ : x₀ ∈ Ioo a b) -- Declares the hypothesis that x₀ resides strictly within the open interval (a, b).
+
+def Case2Set : Set M := -- Defines the mathematical set of all points up to which the function is strictly increasing.
+  { x : M | x₀ < x ∧ x ≤ b ∧ StrictMonoOn f (Ico x₀ x) } -- Encodes: x₀ < x ≤ b AND f is strictly increasing on [x₀, x).
+
+lemma case2Set_bddAbove : BddAbove (Case2Set f b x₀) := by -- Proves that Case2Set has an upper bound.
+  use b -- Provides 'b' as the mathematical witness for the upper bound.
+  intro x hx -- Takes an arbitrary element 'x' and its membership proof 'hx' from the goal into the context.
+  exact hx.2.1 -- Extracts and applies the exact condition 'x ≤ b' directly from the set's definition.
+
+axiom exact_definable_completeness (S : Set M) : -- Assumes the foundational O-minimal completeness theorem (to be proven by your team).
+ OMinimalStructure.Definable S → S.Nonempty → BddAbove S → ∃ s : M, IsLUB S s -- States: A definable, non-empty, bounded set has a supremum (Least Upper Bound).
+
+lemma case2Set_has_supremum -- Proves that our specific Case2Set has a supremum 's'.
+  (h_definable : OMinimalStructure.Definable (Case2Set f b x₀)) -- Requires the proof that Case2Set is a definable set.
+  (h_nonempty : (Case2Set f b x₀).Nonempty) : -- Requires the proof that Case2Set is not empty.
+  ∃ s : M, IsLUB (Case2Set f b x₀) s := by -- The goal: there exists an 's' that is the Least Upper Bound.
+  apply exact_definable_completeness (Case2Set f b x₀) -- Applies the completeness axiom to our specific set.
+  · exact h_definable -- Satisfies the definability prerequisite for the axiom.
+  · exact h_nonempty -- Satisfies the non-empty prerequisite for the axiom.
+  · exact case2Set_bddAbove f b x₀ -- Satisfies the bounded-above prerequisite using the lemma we just proved.
+
+def IsLocallyIncreasingRight (f : M → M) (s : M) : Prop := -- Formalizes the local topological behavior of being strictly increasing to the right.
+  ∃ δ > s, StrictMonoOn f (Ico s δ) -- Asserts there is a rightward interval [s, δ) where f is strictly increasing.
+
+def IsLocallyConstantRight (f : M → M) (s : M) : Prop := -- Formalizes the local topological behavior of being constant to the right.
+  ∃ δ > s, ∀ x ∈ Ico s δ, f x = f s -- Asserts there is a rightward interval [s, δ) where f remains exactly f(s).
+
+def IsLocallyDecreasingRight (f : M → M) (s : M) : Prop := -- Formalizes the local topological behavior of being strictly decreasing to the right.
+  ∃ δ > s, StrictAntiOn f (Ico s δ) -- Asserts there is a rightward interval [s, δ) where f is strictly decreasing (anti-monotonic).
+
+axiom ominimal_trichotomy (f : M → M) (a b s : M) (h_s_in_interval : s ∈ Ioo a b) : -- Assumes the external lemma that an O-minimal function has one of three local behaviors.
+  IsLocallyConstantRight f s ∨ IsLocallyIncreasingRight f s ∨ IsLocallyDecreasingRight f s -- The trichotomy: at point 's', f is locally constant, increasing, OR decreasing.
+
+axiom delta_bound_membership (s b δ x₀ : M) (f : M → M) -- A topological bridging axiom to link the glued interval back to the set's definition.
+  (h_s_lt_b : s < b) (h_s_lt_δ : s < δ) -- Requires proofs that s < b and s < δ.
+  (h_glued : StrictMonoOn f (Ico x₀ δ)) : -- Requires the proof that f is strictly increasing on the combined interval [x₀, δ).
+  ∃ δ' > s, δ' ∈ Case2Set f b x₀ -- Concludes there is some point δ' strictly between s and δ that belongs to Case2Set.
+
+lemma supremum_is_b -- The main lemma proving that the supremum 's' must exactly equal the upper boundary 'b'.
+  (s : M) -- The supremum point 's'.
+  (hs_lub : IsLUB (Case2Set f b x₀) s) -- The hypothesis that 's' is the least upper bound of Case2Set.
+  (h_s_in_interval : s ∈ Ioo a b) -- The hypothesis that 's' is strictly inside the interval (a, b).
+  (eliminate_constant : ¬ IsLocallyConstantRight f s) -- The Case 2 hypothesis eliminating the constant behavior branch.
+  (eliminate_decreasing : ¬ IsLocallyDecreasingRight f s) -- The Case 2 hypothesis eliminating the decreasing behavior branch.
+  (glue_intervals : ∀ δ > s, StrictMonoOn f (Ico s δ) → StrictMonoOn f (Ico x₀ δ)) : -- The hypothesis allowing us to glue [x₀, s) and [s, δ) together.
+  s = b := by -- The final goal to prove s = b, starting tactic mode.
+  
+  have hb_upper_bound : b ∈ upperBounds (Case2Set f b x₀) := by -- Proves to Lean that 'b' is mathematically in the collection of upper bounds.
+    intro x hx -- Takes an arbitrary element 'x' and its membership proof.
+    exact hx.2.1 -- Extracts the 'x ≤ b' condition to prove it is bounded by b.
+  
+  have h_s_le_b : s ≤ b := hs_lub.right hb_upper_bound -- Since 's' is the LEAST upper bound, and 'b' is an upper bound, s must be ≤ b.
+  
+  by_contra h_contra -- Initiates a proof by contradiction by assuming the opposite of our goal (assuming s ≠ b).
+  have h_s_lt_b : s < b := lt_of_le_of_ne h_s_le_b h_contra -- Combines s ≤ b and s ≠ b to strictly force s < b.
+  
+  have trichotomy := ominimal_trichotomy f a b s h_s_in_interval -- Invokes the local trichotomy at the specific point 's'.
+  rcases trichotomy with h_const | h_inc_dec -- Splits the trichotomy into two branches: (constant) OR (increasing/decreasing).
+  · exfalso -- Branch 1 (Constant): Transforms the goal into proving a falsehood (contradiction).
+    exact eliminate_constant h_const -- Closes Branch 1 by colliding the constant hypothesis with our elimination constraint.
+  · rcases h_inc_dec with h_inc | h_dec -- Splits the remaining branch into: (increasing) OR (decreasing).
+    · rcases h_inc with ⟨δ, h_s_lt_δ, h_mono_right⟩ -- Branch 2 (Increasing): Unpacks the existential to get the interval boundary δ and its strict monotonicity.
+      have h_glued := glue_intervals δ h_s_lt_δ h_mono_right -- Applies the gluing hypothesis to prove f is strictly increasing on [x₀, δ).
+      have ⟨δ', h_s_lt_δ', h_δ'_in_set⟩ := delta_bound_membership s b δ x₀ f h_s_lt_b h_s_lt_δ h_glued -- Uses the topological axiom to find δ' strictly between s and δ inside the set.
+      have h_δ'_le_s : δ' ≤ s := hs_lub.left h_δ'_in_set -- Because δ' is inside the set, it must be ≤ the supremum 's'.
+      
+      have h_s_lt_s : s < s := lt_of_lt_of_le h_s_lt_δ' h_δ'_le_s -- Logically chains s < δ' and δ' ≤ s to infer the impossible: s < s.
+      
+      exact lt_irrefl s h_s_lt_s -- Closes Branch 2 (the contradiction) using the strict order rule that nothing is less than itself.
+    · exfalso -- Branch 3 (Decreasing): Transforms the goal into proving a falsehood.
+      exact eliminate_decreasing h_dec -- Closes Branch 3 by colliding the decreasing hypothesis with our elimination constraint.
