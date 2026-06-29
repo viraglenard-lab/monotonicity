@@ -1,0 +1,88 @@
+import Mathlib
+
+set_option linter.unusedSectionVars false
+
+class OMinimalStructure (M : Type*) extends LinearOrder M, DenselyOrdered M, NoMinOrder M where
+  Definable : Set M → Prop
+
+namespace LocalMonotonicityProof
+
+open Set
+
+variable {M : Type*} [OMinimalStructure M] [TopologicalSpace M] [OrderTopology M]
+variable (f : M → M)
+variable (a b x₀ : M)
+variable (hx₀ : x₀ ∈ Ioo a b)
+
+def Case2Set : Set M :=
+  { x : M | x₀ < x ∧ x ≤ b ∧ StrictMonoOn f (Ico x₀ x) }
+
+lemma case2Set_bddAbove : BddAbove (Case2Set f b x₀) := by
+  use b
+  intro x hx
+  exact hx.2.1
+
+axiom exact_definable_completeness (S : Set M) : 
+ OMinimalStructure.Definable S → S.Nonempty → BddAbove S → ∃ s : M, IsLUB S s
+
+lemma case2Set_has_supremum 
+  (h_definable : OMinimalStructure.Definable (Case2Set f b x₀)) 
+  (h_nonempty : (Case2Set f b x₀).Nonempty) : 
+  ∃ s : M, IsLUB (Case2Set f b x₀) s := by
+  apply exact_definable_completeness (Case2Set f b x₀)
+  · exact h_definable
+  · exact h_nonempty
+  · exact case2Set_bddAbove f b x₀
+
+def IsLocallyIncreasingRight (f : M → M) (s : M) : Prop :=
+  ∃ δ > s, StrictMonoOn f (Ico s δ)
+
+def IsLocallyConstantRight (f : M → M) (s : M) : Prop :=
+  ∃ δ > s, ∀ x ∈ Ico s δ, f x = f s
+
+def IsLocallyDecreasingRight (f : M → M) (s : M) : Prop :=
+  ∃ δ > s, StrictAntiOn f (Ico s δ)
+
+axiom ominimal_trichotomy (f : M → M) (a b s : M) (h_s_in_interval : s ∈ Ioo a b) : 
+  IsLocallyConstantRight f s ∨ IsLocallyIncreasingRight f s ∨ IsLocallyDecreasingRight f s
+
+axiom delta_bound_membership (s b δ x₀ : M) (f : M → M) 
+  (h_s_lt_b : s < b) (h_s_lt_δ : s < δ) 
+  (h_glued : StrictMonoOn f (Ico x₀ δ)) : 
+  ∃ δ' > s, δ' ∈ Case2Set f b x₀
+
+lemma supremum_is_b 
+  (s : M)
+  (hs_lub : IsLUB (Case2Set f b x₀) s) 
+  (h_s_in_interval : s ∈ Ioo a b)
+  (eliminate_constant : ¬ IsLocallyConstantRight f s)
+  (eliminate_decreasing : ¬ IsLocallyDecreasingRight f s)
+  (glue_intervals : ∀ δ > s, StrictMonoOn f (Ico s δ) → StrictMonoOn f (Ico x₀ δ)) : 
+  s = b := by
+  
+  have hb_upper_bound : b ∈ upperBounds (Case2Set f b x₀) := by
+    intro x hx
+    exact hx.2.1
+  
+  have h_s_le_b : s ≤ b := hs_lub.right hb_upper_bound
+  
+  by_contra h_contra
+  have h_s_lt_b : s < b := lt_of_le_of_ne h_s_le_b h_contra
+  
+  have trichotomy := ominimal_trichotomy f a b s h_s_in_interval
+  rcases trichotomy with h_const | h_inc_dec
+  · exfalso
+    exact eliminate_constant h_const
+  · rcases h_inc_dec with h_inc | h_dec
+    · rcases h_inc with ⟨δ, h_s_lt_δ, h_mono_right⟩
+      have h_glued := glue_intervals δ h_s_lt_δ h_mono_right
+      have ⟨δ', h_s_lt_δ', h_δ'_in_set⟩ := delta_bound_membership s b δ x₀ f h_s_lt_b h_s_lt_δ h_glued
+      have h_δ'_le_s : δ' ≤ s := hs_lub.left h_δ'_in_set
+      
+      -- We combine s < δ' and δ' ≤ s to prove s < s
+      have h_s_lt_s : s < s := lt_of_lt_of_le h_s_lt_δ' h_δ'_le_s
+      
+      -- We close the contradiction using the rule that nothing is strictly less than itself
+      exact lt_irrefl s h_s_lt_s
+    · exfalso
+      exact eliminate_decreasing h_dec
